@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.nio.file.*;
 import java.util.*;
@@ -98,7 +99,10 @@ class NatsConfigComponentTest {
                     .filter(path -> path.getFileName().toString().equalsIgnoreCase(NatsConfig.class.getSimpleName() + ".java"))
                     .findFirst()
                     .orElse(null);
-            final URL url = new URL("https://api.github.com/repos/nats-io/nats-server/releases/latest");
+            final String apiUrl = Stream.of(System.getProperty("GITHUB_API_URL"), System.getenv("GITHUB_API_URL"))
+                    .filter(value -> value != null && !value.isBlank())
+                    .findFirst().orElse("https://api.github.com");
+            final URL url = URI.create(apiUrl.strip().replaceFirst("/+$", "") + "/repos/nats-io/nats-server/releases/latest").toURL();
             final HttpURLConnection con = (HttpURLConnection) url.openConnection();
             con.setRequestMethod("GET");
             con.setConnectTimeout(10_000);
