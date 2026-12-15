@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.nio.file.*;
 import java.util.*;
@@ -19,7 +20,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static berlin.yuna.clu.logic.SystemUtil.readFile;
 import static berlin.yuna.natsserver.config.NatsConfig.NATS_VERSION;
 import static berlin.yuna.natsserver.config.NatsOptions.natsBuilder;
 import static java.lang.String.format;
@@ -98,7 +98,12 @@ class NatsConfigComponentTest {
                     .filter(path -> path.getFileName().toString().equalsIgnoreCase(NatsConfig.class.getSimpleName() + ".java"))
                     .findFirst()
                     .orElse(null);
-            final URL url = new URL("https://api.github.com/repos/nats-io/nats-server/releases/latest");
+            final String apiUrl = Stream.of(System.getProperty("GITHUB_API_URL"), System.getenv("GITHUB_API_URL"))
+                    .filter(value -> value != null && !value.isBlank())
+                    .findFirst().orElse("https://api.github.com").strip();
+            int end = apiUrl.length();
+            while (end > 0 && apiUrl.charAt(end - 1) == '/') end--;
+            final URL url = URI.create(apiUrl.substring(0, end) + "/repos/nats-io/nats-server/releases/latest").toURL();
             final HttpURLConnection con = (HttpURLConnection) url.openConnection();
             con.setRequestMethod("GET");
             con.setConnectTimeout(10_000);
@@ -123,9 +128,11 @@ class NatsConfigComponentTest {
         if (matcher.find()) {
             final String version = matcher.group("version");
             System.out.println("LATEST NATS VERSION [" + version + "]");
-            String content = readFile(requireNonNull(configJavaFile));
-            content = content.replaceFirst("(?<prefix>.*" + NATS_VERSION.name() + "\\(.*?\")(.*?)(?<suffix>\".*)", "${prefix}" + version + "${suffix}");
-            Files.write(configJavaFile, content.getBytes());
+            final String content = Files.readString(requireNonNull(configJavaFile));
+            final String prefix = NATS_VERSION.name() + "(null, \"";
+            final String declaration = prefix + NATS_VERSION.defaultValueStr() + "\"";
+            if (!content.contains(declaration)) throw new IOException("Missing NATS_VERSION declaration in " + configJavaFile);
+            Files.writeString(configJavaFile, content.replace(declaration, prefix + version + "\""));
             return version;
         } else {
             throw new IllegalStateException("Could not update nats server version");
