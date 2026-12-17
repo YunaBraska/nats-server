@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static berlin.yuna.natsserver.config.NatsConfig.NATS_BINARY_PATH;
 import static berlin.yuna.natsserver.config.NatsConfig.NATS_VERSION;
 import static berlin.yuna.natsserver.config.NatsOptions.natsBuilder;
 import static java.lang.String.format;
@@ -42,8 +43,11 @@ class NatsConfigComponentTest {
     @DisplayName("Compare nats with java config")
     void compareNatsConfig() throws Exception {
         final String newNatsVersion = updateNatsVersion();
-        Files.deleteIfExists(new Nats(natsBuilder().autostart(false).build()).binary());
         final Nats nats = new Nats(natsBuilder().autostart(false).port(-1).config(NATS_VERSION, newNatsVersion));
+        // The default path is shared across versions. A configured test binary belongs to its version.
+        if (nats.getValue(NATS_BINARY_PATH) == null) {
+            Files.deleteIfExists(nats.binary());
+        }
         nats.downloadNats();
         final Path natsServerPath = nats.binary();
 

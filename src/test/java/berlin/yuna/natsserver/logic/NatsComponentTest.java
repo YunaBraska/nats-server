@@ -28,6 +28,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class NatsComponentTest {
 
     @Test
+    @DisplayName("findFreePort")
+    void findFreePort() {
+        try (final Nats nats = new Nats(-1)) {
+            assertThat(nats.port()).isGreaterThan((int) PORT.defaultValue());
+        }
+    }
+
+    @Test
     @DisplayName("No start without annotation")
     void natsServer_withoutAnnotation_shouldNotBeStarted() {
         assertThrows(
