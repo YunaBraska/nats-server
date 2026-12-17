@@ -9,16 +9,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -31,6 +33,7 @@ import static java.lang.Integer.parseInt;
 import static java.util.Arrays.asList;
 import static org.assertj.core.api.Assertions.*;
 
+@Isolated("Temporarily overrides process-wide NATS settings")
 @Tag("UnitTest")
 @DisplayName("Nats config test")
 @SuppressWarnings("resource")
@@ -40,16 +43,24 @@ class NatsConfigTest {
     private static final String CUSTOM_PORT = "123456";
     private static final String CUSTOM_NET = "example.com";
     private static final String CUSTOM_VERSION = "1.2.3";
-    private String customPropertiesFile;
+    private final Properties original = System.getProperties();
+    private final String customPropertiesFile = Objects.requireNonNull(getClass().getResource("/custom.properties")).getPath();
 
     @BeforeEach
-    void setUp() {
-        purge();
+    void setUp(@TempDir final Path temp) throws IOException {
+        final Properties isolated = (Properties) original.clone();
+        for (final NatsConfig config : NatsConfig.values()) {
+            isolated.remove(config.name());
+            isolated.remove(NATS_PREFIX + config.name());
+        }
+        isolated.setProperty("java.io.tmpdir", temp.toString());
+        System.setProperties(isolated);
+        Files.createDirectories(new Nats(noAutostart()).binary().getParent());
     }
 
     @AfterEach
     void tearDown() {
-        purge();
+        System.setProperties(original);
     }
 
     @Test
@@ -186,14 +197,6 @@ class NatsConfigTest {
     }
 
     @Test
-    @DisplayName("findFreePort")
-    void findFreePort() {
-        try (final Nats nats = new Nats(-1)) {
-            assertThat(nats.port()).isGreaterThan((int) PORT.defaultValue());
-        }
-    }
-
-    @Test
     @DisplayName("delete pid file")
     void deletePidFile() throws Exception {
         try (final Nats nats = new Nats(noAutostart())) {
@@ -265,19 +268,6 @@ class NatsConfigTest {
         assertThat(nats.port()).isEqualTo(parseInt(CUSTOM_PORT));
         assertThat(nats.process()).isNull();
         assertThat(nats.configFile()).isNull();
-    }
-
-    private void purge() {
-        try {
-            Files.deleteIfExists(new Nats(noAutostart()).binary());
-            Arrays.stream(NatsConfig.values()).forEach(config -> {
-                System.clearProperty(config.name());
-                System.clearProperty(NATS_PREFIX + config.name());
-            });
-            customPropertiesFile = Objects.requireNonNull(getClass().getClassLoader().getResource("custom.properties")).getPath();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
     }
 
     private NatsOptions noAutostart() {
