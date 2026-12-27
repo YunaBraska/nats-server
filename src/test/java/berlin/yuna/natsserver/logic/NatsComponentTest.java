@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import java.net.ConnectException;
 import java.net.Socket;
-import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static berlin.yuna.natsserver.config.NatsConfig.*;
@@ -24,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Tag("UnitTest")
 @DisplayName("NatsServer plain java")
-@SuppressWarnings("resource")
 class NatsComponentTest {
 
     @Test
@@ -48,22 +46,28 @@ class NatsComponentTest {
     @Test
     @DisplayName("Default config")
     void natsServer_withoutConfig_shouldStartWithDefaultValues() {
-        final var nats = new Nats();
-        assertThat(nats.pid()).isGreaterThan(-1);
+        final Process server;
+        try (final var nats = new Nats()) {
+            server = nats.process();
+            assertThat(nats.pid()).isGreaterThan(-1);
+        }
+        assertThat(server.isAlive()).as("default server after the test scope").isFalse();
     }
 
     @Test
     @DisplayName("Default config and port")
     void natsServer_withoutConfigAndPort_shouldStartWithDefaultValues() {
-        final var nats = new Nats(-1);
-        assertThat(nats.pid()).isGreaterThan(-1);
+        try (final var nats = new Nats(-1)) {
+            assertThat(nats.pid()).isGreaterThan(-1);
+        }
     }
 
     @Test
     @DisplayName("Default config JetStream")
     void natsServer_withJetStream_shouldStartWithDefaultValues() {
-        final var nats = new Nats(testConfig().config(JETSTREAM, "true"));
-        assertThat(nats.pid()).isGreaterThan(-1);
+        try (final var nats = new Nats(testConfig().config(JETSTREAM, "true"))) {
+            assertThat(nats.pid()).isGreaterThan(-1);
+        }
     }
 
     @Test
@@ -108,8 +112,11 @@ class NatsComponentTest {
     @Test
     @DisplayName("Duplicate starts will be ignored")
     void natsServer_duplicateStart_shouldNotRunIntroExceptionOrInterrupt() {
-        final var nats = new Nats(testConfig()).start().start().start();
-        assertThat(nats.pid()).isGreaterThan(-1);
+        try (final var nats = new Nats(testConfig())) {
+            final int pid = nats.pid();
+            nats.start().start().start();
+            assertThat(nats.pid()).isPositive().isEqualTo(pid);
+        }
     }
 
     @Test
@@ -126,12 +133,10 @@ class NatsComponentTest {
     @DisplayName("Duplicate instances [FAIL]")
     void natsServer_asTwoInstances_shouldThrowBindException() {
         final NatsOptions config = natsBuilder().port(4500).timeoutMs(2000).build();
-        new Nats(config);
-        assertThrows(
-                NatsStartException.class,
-                () -> new Nats(config),
-                "Address already in use [4500]"
-        );
+        try (final var first = new Nats(config)) {
+            assertThrows(NatsStartException.class, () -> new Nats(config), "Address already in use [4500]");
+            assertThat(first.process().isAlive()).isTrue();
+        }
     }
 
     @Test
@@ -145,39 +150,36 @@ class NatsComponentTest {
     @Test
     @DisplayName("Start multiple times")
     void natsServer_multipleTimes_shouldBeOkay() {
-        final Nats nats1 = new Nats(-1);
-        final int pid1 = nats1.pid();
-        nats1.close();
-        final Nats nats2 = new Nats(-1);
-        final int pid2 = nats2.pid();
-        nats2.close();
-        final Nats nats3 = new Nats(-1);
-        final int pid3 = nats3.pid();
-        nats3.close();
+        final int first = startAndClose();
+        final int second = startAndClose();
+        final int third = startAndClose();
+        assertThat(new int[]{first, second, third}).doesNotHaveDuplicates();
+    }
 
-        assertThat(pid1).isNotEqualTo(pid2);
-        assertThat(pid2).isNotEqualTo(pid3);
-        assertThat(pid3).isNotEqualTo(pid1);
+    private int startAndClose() {
+        try (final var nats = new Nats(-1)) {
+            return nats.pid();
+        }
     }
 
     @Test
     @DisplayName("Start in parallel")
     void natsServer_inParallel_shouldBeOkay() {
-        final Nats nats1 = new Nats(-1);
-        final Nats nats2 = new Nats(-1);
-        assertThat(nats1.pid()).isNotEqualTo(nats2.pid());
-        assertThat(nats1.port()).isNotEqualTo(nats2.port());
-        assertThat(nats1.pidFile()).isNotEqualTo(nats2.pidFile());
-        assertThat(Files.exists(nats1.pidFile())).isTrue();
-        assertThat(Files.exists(nats2.pidFile())).isTrue();
-        nats1.close();
-        nats2.close();
+        try (final var nats1 = new Nats(-1); final var nats2 = new Nats(-1)) {
+            assertThat(nats1.pid()).isNotEqualTo(nats2.pid());
+            assertThat(nats1.port()).isNotEqualTo(nats2.port());
+            assertThat(nats1.pidFile()).isNotEqualTo(nats2.pidFile());
+            assertThat(nats1.pidFile()).exists();
+            assertThat(nats2.pidFile()).exists();
+        }
     }
 
     @Test
     @DisplayName("Configure with NULL value should be ignored")
     void natsServer_withNullableConfigValue_shouldNotRunIntroExceptionOrInterrupt() {
-        new Nats(testConfig().config(NET, null));
+        try (final var nats = new Nats(testConfig().config(NET, null))) {
+            assertThat(nats.pid()).isPositive();
+        }
     }
 
     @Test
@@ -193,8 +195,9 @@ class NatsComponentTest {
     @Test
     @DisplayName("Configure without value param")
     void natsServer_withoutValue() {
-        final var nats = new Nats(testConfig().config(TRACE, "true").config(DEBUG, "true"));
-        assertThat(nats.pid()).isGreaterThan(-1);
+        try (final var nats = new Nats(testConfig().config(TRACE, "true").config(DEBUG, "true"))) {
+            assertThat(nats.pid()).isGreaterThan(-1);
+        }
     }
 
     @Test
